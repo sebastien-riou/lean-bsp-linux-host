@@ -48,7 +48,8 @@ def cmd_build(args) -> int:
     cflags = shlex.split(os.environ.get('CFLAGS', '-Og -g'))
     warnings = ['-Wall', '-Wextra']
     bsp_flags = [*cflags, *warnings, f'-I{ROOT / "include"}', f'-DLEAN_BSP_HEAP_MAX_BLOCKS={HEAP_BLOCKS}']
-    app_flags = [*bsp_flags, *(f'-I{d}' for d in app['include_dirs']), *(f'-D{d}' for d in app['defines'])]
+    app_flags = [*bsp_flags, *(f'-I{d}' for d in app['include_dirs']), *(f'-D{d}' for d in app['defines']),
+                 *app.get('cflags', [])]  # the application's own flags, last so that they win (contract 1.7)
     units = [(src, bsp_flags) for src in sorted((ROOT / 'src').glob('*.c'))]
     units += [(Path(src), app_flags) for src in app['sources']]
     objects = []
