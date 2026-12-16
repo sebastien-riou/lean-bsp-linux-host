@@ -15,7 +15,7 @@ The executable lands in the build directory, `<app>/build/linux-host/native/<app
 
 | Primitive | On linux-host |
 |---|---|
-| UART 0 (and `printf`) | The process's stdin/stdout. With `lbsp run --detach`, a pseudo-terminal instead, reported as `com_device` for a host-side tool to open, and reachable as `<build directory>/uart0`, a link a tool can be given before the run starts. Only port 0 exists. |
+| UART 0 (and `printf`) | The process's stdin/stdout. With `lbsp run --detach`, a pseudo-terminal instead, reported as `com_device` for a host-side tool to open, and reachable as `<build directory>/uart0`, a link a tool can be given before the run starts. At exit the process then keeps the pseudo-terminal open until the tool closes it, or for `LEAN_BSP_UART0_LINGER` seconds (60 by default, -1 for no limit) if no tool does, so that the tool reads all of the output. Only port 0 exists. |
 | Cycle counter, CPU frequency | `bsp_cycle_count()` counts nanoseconds of `CLOCK_MONOTONIC`; `bsp_cpu_freq_hz()` returns its 1 GHz rate, so cycles / frequency is still seconds. |
 | Delay | `nanosleep` |
 | Heap usage | lean-bsp's heap counter (contract 1.4), `src/bsp_heap.c`, with the application and the BSP linked with `--wrap=malloc,calloc,realloc,free`: the bytes their own code requests are counted, not the C library's internal allocations. It follows up to 4096 live blocks (`LEAN_BSP_HEAP_MAX_BLOCKS`), and has no lock: threads that allocate while the count matters make it wrong. |

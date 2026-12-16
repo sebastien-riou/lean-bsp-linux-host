@@ -67,6 +67,21 @@ static void uart0_open_pty(void) {
     setenv("LEAN_BSP_UART0", "inherit", 1);
 }
 
+/* At exit, hold UART 0's pseudo-terminal open until the host-side reader closes its end: when the master side
+ * closes, Linux hangs the pseudo-terminal up and the reader loses what it has not read yet, so a reader slower
+ * than the application lost the end of the output (about one run in four of crypto-benchmark's). A
+ * pseudo-terminal nobody opened reports no hang-up, hence the bound: LEAN_BSP_UART0_LINGER seconds, 60 by
+ * default, -1 to wait for the reader however long it takes (a reader stopped in a debugger). */
+static void uart0_linger(void) {
+    fflush(stdout);
+    const char *s = getenv("LEAN_BSP_UART0_LINGER");
+    long secs = s && *s ? strtol(s, NULL, 10) : 60;
+    int timeout_ms = secs < 0 ? -1 : secs > 2000000 ? 2000000000 : (int)secs * 1000;
+    struct pollfd pfd = {.fd = uart_out, .events = 0};  /* POLLHUP is reported whatever the events */
+    while (poll(&pfd, 1, timeout_ms) < 0 && errno == EINTR) {
+    }
+}
+
 void bsp_uart_tx(unsigned port, const void *buf, size_t len) {
     if (port != 0) return;
     fflush(stdout);  /* keep printf output and raw UART bytes in order */
@@ -175,6 +190,8 @@ void bsp_init(int argc, char *argv[]) {
     saved_argv = argv;
     const char *uart0 = getenv("LEAN_BSP_UART0");
     if (uart0 && strcmp(uart0, "pty") == 0) uart0_open_pty();
+    /* "inherit": a pseudo-terminal opened before bsp_reset() re-executed the program */
+    if (uart0 && (strcmp(uart0, "pty") == 0 || strcmp(uart0, "inherit") == 0)) atexit(uart0_linger);
     setvbuf(stdout, NULL, _IONBF, 0);  /* stdout is UART 0: bytes leave as soon as they are written */
     install_fault_handlers();
     bsp_heap_usage_reset();
