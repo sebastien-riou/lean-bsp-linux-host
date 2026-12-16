@@ -81,15 +81,33 @@ def cmd_load(args) -> int:
     return result('ok', message='nothing to load: linux-host runs the build in place')
 
 
+def cpu_affinity():
+    """The CPUs the application may run on, from LEAN_BSP_CPUS ("2", "0-3", "2,14"): a function for
+    Popen's preexec_fn that pins it there, or None to leave it free. For measurements on a machine whose
+    cores differ (big and small ones) or that runs other work."""
+    spec = os.environ.get('LEAN_BSP_CPUS', '').strip()
+    if not spec:
+        return None
+    cpus = set()
+    for part in spec.split(','):
+        lo, _, hi = part.partition('-')
+        cpus.update(range(int(lo), int(hi or lo) + 1))
+    return lambda: os.sched_setaffinity(0, cpus)
+
+
 def run_detached(exe: Path, bdir: Path) -> int:
-    """UART 0 becomes a pseudo-terminal; return as soon as the application has opened it."""
+    """UART 0 becomes a pseudo-terminal; return as soon as the application has opened it. The
+    pseudo-terminal is also reachable as <bdir>/uart0, a link that a host-side tool can be given before
+    the run starts."""
     pty_file = bdir / 'uart0-pty'
     pty_file.unlink(missing_ok=True)
+    link = bdir / 'uart0'
     log_path = bdir / 'run.log'
     env = {**os.environ, 'LEAN_BSP_UART0': 'pty', 'LEAN_BSP_UART0_PTY_FILE': str(pty_file)}
     with log_path.open('wb') as log:
         proc = subprocess.Popen(
-            [str(exe)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, start_new_session=True
+            [str(exe)], stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, start_new_session=True,
+            preexec_fn=cpu_affinity()
         )
     while not pty_file.exists():
         if proc.poll() is not None:
@@ -98,12 +116,14 @@ def run_detached(exe: Path, bdir: Path) -> int:
             )
         time.sleep(0.01)
     com_device = pty_file.read_text(encoding='utf-8').strip()
+    link.unlink(missing_ok=True)
+    link.symlink_to(com_device)
     return result('ok', com_device=com_device, exit_code=None, pid=proc.pid, log=str(log_path))
 
 
 def run_attached(exe: Path, timeout: float | None) -> int:
     """UART 0 is this process's stdin/stdout; wait for the application to exit."""
-    proc = subprocess.Popen([str(exe)])
+    proc = subprocess.Popen([str(exe)], preexec_fn=cpu_affinity())
     previous = signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl-C is for the application, not for us
     try:
         returncode = proc.wait(timeout=timeout)
