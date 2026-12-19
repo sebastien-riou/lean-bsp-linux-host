@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""lean-bsp entry point of the linux-host BSP: capabilities, build, load and run.
+"""lean-bsp entry point of the linux-host BSP: capabilities, build, load and run, and cycles, the cycle
+counter's self-test, which lean-bsp does not call.
 
 Every verb ends its output with one JSON line, the result lean-bsp parses."""
 
@@ -11,6 +12,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -149,6 +151,21 @@ def cmd_run(args) -> int:
     return run_attached(exe, timeout)
 
 
+def cmd_cycles(args) -> int:
+    """Build tools/cycles_check.c with src/bsp_cycles.c and run it where LEAN_BSP_CPUS says, with
+    LEAN_BSP_CYCLES as it is: which counter the BSP chooses here, why, its rate and what a known
+    workload reads. The program prints the JSON line itself."""
+    cc = os.environ.get('CC', 'gcc')
+    with tempfile.TemporaryDirectory() as tmp:
+        exe = Path(args.bdir or tmp) / 'cycles-check'
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        build = [cc, '-O2', '-Wall', '-Wextra', f'-I{ROOT / "include"}', f'-I{ROOT / "src"}',
+                 str(ROOT / 'tools' / 'cycles_check.c'), str(ROOT / 'src' / 'bsp_cycles.c'), '-o', str(exe)]
+        if not echo_run(build):
+            return result('error', message='building the cycle counter\'s self-test failed')
+        return subprocess.run([str(exe)], preexec_fn=cpu_affinity(), check=False).returncode
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog='bsp_cli.py', description='linux-host BSP entry point for lean-bsp')
     sub = parser.add_subparsers(dest='verb', required=True)
@@ -171,6 +188,9 @@ def main() -> int:
     p.add_argument('--timeout', type=float, help='seconds; -1 or absent: wait forever')
     p.add_argument('--until', help='ignored: a native process ends by itself, and its output is the terminal')
     p.set_defaults(func=cmd_run)
+    p = sub.add_parser('cycles', help="the cycle counter's self-test (not a lean-bsp verb)")
+    p.add_argument('--bdir', help='where to keep the program; a temporary directory by default')
+    p.set_defaults(func=cmd_cycles)
     args = parser.parse_args()
     return args.func(args)
 

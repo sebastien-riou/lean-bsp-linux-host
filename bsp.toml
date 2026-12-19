@@ -1,7 +1,7 @@
 [bsp]
 name = "linux-host"
-lean_bsp_contract_version = "1.7"    # version of the app_*/bsp_* contract this BSP implements
-version = "0.1.0"
+lean_bsp_contract_version = "1.9"    # version of the app_*/bsp_* contract this BSP implements
+version = "0.2.0"
 description = "Run/debug apps as a native Linux process"
 maintainer = "sebastien.riou@pqshield.com"
 entry_point = "bsp_cli.py"
@@ -18,8 +18,9 @@ requires_tools = ["gcc"]             # used by `lean-bsp doctor`; CC overrides t
 uart = true                          # UART 0: stdin/stdout, or a pseudo-terminal with run --detach
 led = false
 button = false
-cpu_cycle_counter = true             # counts nanoseconds of CLOCK_MONOTONIC
-cpu_frequency = true                 # 1 GHz, the rate of that counter
+cpu_cycle_counter = true             # core cycles where it can, else nanoseconds of CLOCK_MONOTONIC (LEAN_BSP_CYCLES)
+cpu_cycle_counter64 = true           # the same counter at 64 bits (contract 1.8)
+cpu_frequency = true                 # that counter's rate, measured at startup, 64 bits (contract 1.9)
 cache_clear = false
 heap_usage = true                    # bytes requested by the application's and BSP's own code (src/bsp_heap.c)
 flash_read = false

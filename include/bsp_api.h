@@ -1,9 +1,10 @@
-/* bsp_api.h - lean-bsp contract 1.7
+/* bsp_api.h - lean-bsp contract 1.9
  *
  * Shared by every lean-bsp BSP and every lean-bsp application. Each BSP keeps
  * a byte-identical copy at include/bsp_api.h; `lean-bsp check` verifies it.
- * 1.7 changes nothing below: its BSPs compile the application's sources with
- * the application's own compiler flags (app.toml cflags), after their own.
+ * Since 1.7, BSPs compile the application's sources with the application's
+ * own compiler flags (app.toml cflags), after their own. 1.8 adds the 64-bit
+ * cycle count, an optional primitive. 1.9 widens bsp_cpu_freq_hz() to 64 bits.
  */
 #pragma once
 #include <stdint.h>
@@ -14,7 +15,7 @@
 extern "C" {
 #endif
 
-#define LEAN_BSP_CONTRACT_VERSION "1.7"
+#define LEAN_BSP_CONTRACT_VERSION "1.9"
 
 /* ---- BSP -> app hooks ----
  * app_main is required and defined by the application. The BSP provides weak,
@@ -41,12 +42,18 @@ size_t    bsp_uart_rx(unsigned port, void *buf, size_t len);         /* non-bloc
 void      bsp_led_set(unsigned id, bool on);
 bool      bsp_button_get(unsigned id);
 uint32_t  bsp_cycle_count(void);
-uint32_t  bsp_cpu_freq_hz(void);                                     /* rate of bsp_cycle_count() */
+uint64_t  bsp_cpu_freq_hz(void);                                     /* rate of bsp_cycle_count() */
 void      bsp_delay_ms(uint32_t ms);
 void      bsp_reset(void);                                           /* restart the firmware, does not return */
 void      bsp_clear_caches(void);        /* invalidate I/D caches and flash prefetch; no-op without caches */
 void      bsp_heap_usage_reset(void);    /* the bytes live now become the baseline (see below) */
 size_t    bsp_heap_usage(void);          /* the most live bytes since the reset, minus the baseline */
+
+/* bsp_cpu_freq_hz() is the rate of bsp_cycle_count(), in counts per second. It is a uint64_t since
+ * contract 1.9, for a counter faster than 2^32 Hz (4.29 GHz), such as a host's core cycles; up to 1.8
+ * it was a uint32_t. An application written for 1.8 or earlier compiles against 1.9 unchanged and
+ * gets the same value wherever the rate fits 32 bits, except where it passes bsp_cpu_freq_hz()
+ * straight to a 32-bit printf format: hold it in a uint64_t, which works with every contract. */
 
 /* Heap use (since contract 1.4; up to 1.3, how far the heap end had moved). Live bytes are the
  * sizes requested from malloc, calloc and realloc for the blocks not freed yet, so the figure does
@@ -70,6 +77,16 @@ void      bsp_cycle_timer_start(uint32_t cycles);  /* from 0; the interrupt foll
 void      bsp_cycle_timer_stop(void);
 uint32_t  bsp_cycle_timer_read(void);              /* CPU cycles since the last start */
 void      bsp_cycle_timer_ack(void);               /* from the handler: clear the interrupt, stop the timer */
+
+/* ---- 64-bit cycle count: optional, bsp.toml primitive cpu_cycle_counter64 (since contract 1.8) ----
+ * The counter bsp_cycle_count reads, at its full width: (uint32_t)bsp_cycle_count64() and
+ * bsp_cycle_count() are the same count, at the same rate, bsp_cpu_freq_hz(). It does not wrap
+ * while the board runs (2^64 cycles take centuries at any clock), and it keeps counting with
+ * interrupts masked for any length of time, so that one call longer than 2^32 cycles can be timed.
+ * lean-bsp passes LEAN_BSP_CYCLE_COUNT64=1 to the application's compilation when the target offers
+ * it; it is not defined otherwise. Without it, a span of up to 2^32 - 1 cycles is the uint32_t
+ * difference of two bsp_cycle_count() readings. */
+uint64_t  bsp_cycle_count64(void);
 
 /* ---- flash/NVM: function-pointer struct, lean-ftl-compatible shape ----
  * optional: bsp.toml primitives flash_read, flash_erase, flash_write; regions declared in
@@ -143,7 +160,8 @@ typedef struct {
  *  - A parked helper sleeps: it executes nothing between wake-ups and nothing from flash when one
  *    wakes it, so it costs the application core nothing, before its first start as after.
  *  - On a helper, interrupts are off and the application calls only bsp_cycle_count (that core's
- *    own counter), bsp_cpu_freq_hz (its own clock) and bsp_core_index; it does not allocate. The
+ *    own counter), bsp_cycle_count64 where offered (likewise), bsp_cpu_freq_hz (its own clock) and
+ *    bsp_core_index; it does not allocate. The
  *    application core may call every primitive while a helper runs, bsp_clear_caches included,
  *    but NVM erase and write fail while a helper is busy on a BSP whose flash stops serving code
  *    while it is programmed.

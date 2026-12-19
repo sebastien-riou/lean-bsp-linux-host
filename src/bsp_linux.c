@@ -117,17 +117,19 @@ bool bsp_button_get(unsigned id) {
     return false;
 }
 
-/* ---- time: the "cycle" counter counts nanoseconds, so bsp_cpu_freq_hz() is its 1 GHz rate ---- */
+/* ---- time: the cycle counter is in bsp_cycles.c ---- */
 
-uint32_t bsp_cycle_count(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint32_t)((uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec);
-}
-
-uint32_t bsp_cpu_freq_hz(void) { return 1000000000u; }
-
+/* A busy wait on the counter while it counts core cycles, as a board's delay does: a sleep would not advance
+ * rdpmc's count of this thread's own cycles, and would let the core clock drop below the one tsc's ratio was
+ * measured at. A sleep with ns. (Waiting on CLOCK_MONOTONIC instead left the next readings of the counter
+ * slow, about 850 cycles for two readings instead of 150.) */
 void bsp_delay_ms(uint32_t ms) {
+    if (bsp_cycles_count_core_cycles()) {
+        const uint64_t start = bsp_cycle_count64(), span = (uint64_t)ms * (bsp_cpu_freq_hz() / 1000u);
+        while (bsp_cycle_count64() - start < span) {
+        }
+        return;
+    }
     struct timespec ts = {.tv_sec = ms / 1000u, .tv_nsec = (long)(ms % 1000u) * 1000000L};
     while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {
     }
@@ -194,5 +196,6 @@ void bsp_init(int argc, char *argv[]) {
     if (uart0 && (strcmp(uart0, "pty") == 0 || strcmp(uart0, "inherit") == 0)) atexit(uart0_linger);
     setvbuf(stdout, NULL, _IONBF, 0);  /* stdout is UART 0: bytes leave as soon as they are written */
     install_fault_handlers();
+    bsp_cycles_init();
     bsp_heap_usage_reset();
 }
